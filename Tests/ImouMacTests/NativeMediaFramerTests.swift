@@ -137,11 +137,13 @@ final class NativeMediaFramerTests: XCTestCase {
         // Synthetic SDP deliberately contains '$'; the byte count, not a marker scan,
         // must identify the first media packet.
         let sdp = Data("v=0\r\ns=synthetic $ session\r\nt=0 0\r\n".utf8)
+        // Older relays also send a Content-Length equal to Private-Length; media must still follow.
         for format in [NativeMediaFramer.Format.privateRTP, .privateXAV] {
+          for contentLength in ["", "Content-Length: \(sdp.count)\r\nConnection: Close\r\n"] {
             let media = format == .privateRTP ? rtp(frame(), sequence: 1) :
                 Data([0x24, 0, 0, 0, 0, 64]) + frame()
             let type = format == .privateRTP ? "video/e-rtpxav" : "video/e-xav"
-            let bytes = Data("HTTP/1.1 200 OK\r\nContent-Type: \(type)\r\nPrivate-Type: application/sdp\r\nPrivate-Length: \(sdp.count)\r\n\r\n".utf8) + sdp + media
+            let bytes = Data("HTTP/1.1 200 OK\r\n\(contentLength)Content-Type: \(type)\r\nPrivate-Type: application/sdp\r\nPrivate-Length: \(sdp.count)\r\n\r\n".utf8) + sdp + media
             for split in 0...bytes.count {
                 var http = NativeHTTPResponseParser()
                 var framer = NativeMediaFramer()
@@ -159,6 +161,7 @@ final class NativeMediaFramerTests: XCTestCase {
                 }
                 XCTAssertEqual(result, [frame()])
             }
+          }
         }
     }
 

@@ -67,6 +67,9 @@ struct NativeHTTPResponseParser {
                           let parsed = Int(lengthText) else { throw ParseError.malformedResponse }
                     contentLength = parsed
                 }
+                // Older relays ("AEDA HTTP Server") send Content-Length equal to Private-Length: it sizes only
+                // the SDP preamble, and live media follows until the camera closes the connection.
+                if let lengthText, lengthText == fields["private-length"] { contentLength = nil }
                 events.append(.response(status: status, contentType: fields["content-type"] ?? "",
                                         privateLength: fields["private-length"]))
                 if (100...199).contains(status) {

@@ -70,6 +70,9 @@ final class NativeMediaTransport: NSObject, URLSessionDataDelegate {
     private func fail(_ message: String) {
         guard active else { return }
         StreamLog.logger.error("relay fail \(self.label, privacy: .public): \(message, privacy: .public)")
+        if let reply = legacyConnection?.replyPreview {
+            StreamLog.logger.error("relay reply \(self.label, privacy: .public): \(reply, privacy: .public)")
+        }
         stop()
         onError(message)
     }
@@ -101,6 +104,7 @@ final class NativeMediaTransport: NSObject, URLSessionDataDelegate {
 
     private func acceptResponse(status: Int, contentType: String, privateLength: String?) -> Bool {
         guard active else { return false }
+        StreamLog.logger.info("relay response \(self.label, privacy: .public) status=\(status) type=\(contentType, privacy: .public) private-length=\(privateLength ?? "-", privacy: .public)")
         guard status == 200 else {
             fail("Camera relay rejected the stream (HTTP \(status))."); return false
         }

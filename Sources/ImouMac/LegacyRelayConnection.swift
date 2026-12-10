@@ -9,6 +9,8 @@ final class LegacyRelayConnection {
     private var connection: NWConnection?
     private var parser = NativeHTTPResponseParser()
     private var timeout: Task<Void, Never>?
+    /// The first bytes the relay sent, kept so a failure can log what the camera actually replied.
+    private var head = Data()
     private let onResponse: (Int, String, String?) -> Bool
     private let onData: (Data) -> Void
     private let onError: (String) -> Void
@@ -109,6 +111,7 @@ final class LegacyRelayConnection {
                 guard let self, self.connection != nil else { return }
                 if let data, !data.isEmpty {
                     self.armTimeout()
+                    if self.head.count < 512 { self.head.append(data.prefix(512 - self.head.count)) }
                     do {
                         for event in try self.parser.append(data) {
                             guard self.connection != nil else { return }
@@ -133,6 +136,20 @@ final class LegacyRelayConnection {
                 else { self.receive() }
             }
         }
+    }
+
+    /// Printable view of the relay's first bytes: text kept, CR/LF escaped, anything else shown as ".".
+    var replyPreview: String {
+        guard !head.isEmpty else { return "(nothing)" }
+        let text = head.map { byte -> String in
+            switch byte {
+            case 13: return "\\r"
+            case 10: return "\\n"
+            case 32..<127: return String(UnicodeScalar(byte))
+            default: return "."
+            }
+        }.joined()
+        return "\(head.count)B \"\(text)\""
     }
 
     private func armTimeout() {
