@@ -65,8 +65,8 @@ final class PreviewViewController: NSViewController, NSTextFieldDelegate {
     private let noCamerasSpinner = NSProgressIndicator()
     private let noCamerasTitle = label("No cameras", size: 17, weight: .semibold)
     private let noCamerasDetail = label("Cameras from your Imou account will appear here.", size: 12, color: .secondaryLabelColor)
-    private let cameraPopUp = NSPopUpButton()
-    private let qualityPopUp = NSPopUpButton()
+    private let cameraPopUp = ActivationPopUpButton()
+    private let qualityPopUp = ActivationPopUpButton()
     private var cameraIds: [String] = []
     private let videoBox = NSView()
     private var player: DirectPlayerView?
@@ -76,6 +76,8 @@ final class PreviewViewController: NSViewController, NSTextFieldDelegate {
     private let overlayLabel = label("", size: 12, color: NSColor.white.withAlphaComponent(0.75))
     private let reconnectButton = NSButton()
     private let layoutControl = NSSegmentedControl()
+    private let fullScreenButton = NSButton()
+    private let pipButton = NSButton()
     private let gridView = NSStackView()
     private var tiles: [String: CameraTile] = [:]
     private var tileOrder: [String] = []
@@ -265,7 +267,8 @@ final class PreviewViewController: NSViewController, NSTextFieldDelegate {
         qualityPopUp.isHidden = model.layout > 1 || (model.selected?.qualities.count ?? 0) < 2
         qualityPopUp.isEnabled = !model.busy
 
-        if visible, model.visible, let stream = model.stream {
+        let elsewhere = model.videoWindow != nil
+        if visible, model.visible, !elsewhere, let stream = model.stream {
             if let player { player.update(stream) } else {
                 let cameraId = model.selectedId ?? ""
                 let player = DirectPlayerView(stream: stream, onStatus: { [weak self] in
@@ -280,28 +283,42 @@ final class PreviewViewController: NSViewController, NSTextFieldDelegate {
         }
 
         let grid = model.layout > 1
+        let showGrid = grid && !elsewhere
         layoutControl.isHidden = model.cameras.count < 2
+        for (button, mode, title, enter, exit) in [
+            (pipButton, PreviewModel.VideoWindow.pictureInPicture, "Picture in Picture", "pip.enter", "pip.exit"),
+            (fullScreenButton, .fullScreen, "Full Screen", "arrow.up.left.and.arrow.down.right", "arrow.down.right.and.arrow.up.left")
+        ] {
+            button.isHidden = !visible
+            let exiting = model.videoWindow == mode
+            button.image = symbol(exiting ? exit : enter, size: 12)
+            button.toolTip = exiting ? "Exit \(title)" : title
+            button.setAccessibilityLabel(button.toolTip)
+        }
         layoutControl.setEnabled(model.cameras.count >= 3, forSegment: 2)
         layoutControl.selectedSegment = [1: 0, 2: 1, 4: 2][model.layout] ?? 0
-        videoHeight.constant = Self.videoHeight(layout: model.layout)
-        renderGrid(visible: visible && grid)
+        videoHeight.constant = Self.videoHeight(layout: showGrid ? model.layout : 1)
+        renderGrid(visible: visible && showGrid)
         cameraPopUp.isHidden = grid
-        gridView.isHidden = !grid
-        videoBox.layer?.backgroundColor = (grid ? NSColor.clear : NSColor.black).cgColor
+        gridView.isHidden = !showGrid
+        videoBox.layer?.backgroundColor = (showGrid ? NSColor.clear : NSColor.black).cgColor
 
         let live = !grid && player != nil && model.status == "Live"
         // In-progress messages from the model and player all end with an ellipsis.
         let reconnecting = model.isReconnecting(model.selectedId)
-        let working = model.busy || reconnecting || (player != nil && model.status.hasSuffix("…"))
-        overlay.isHidden = live || grid
+        let working = !elsewhere && (model.busy || reconnecting || (player != nil && model.status.hasSuffix("…")))
+        overlay.isHidden = live || showGrid
         liveBadge.isHidden = !live
         overlayIcon.isHidden = working
         overlaySpinner.isHidden = !working
         working ? overlaySpinner.startAnimation(nil) : overlaySpinner.stopAnimation(nil)
-        overlayLabel.stringValue = player != nil || reconnecting ? model.status
+        overlayLabel.stringValue = elsewhere ? (model.videoWindow == .fullScreen ? "Full Screen" : "Picture in Picture")
+            : player != nil || reconnecting ? model.status
             : (model.busy ? "Connecting…" : "Ready to connect")
-        overlayIcon.image = NSImage(systemSymbolName: player != nil && !working ? "exclamationmark.triangle" : "video",
-                                    accessibilityDescription: nil)
+        let iconName = model.videoWindow == .fullScreen ? "arrow.up.left.and.arrow.down.right"
+            : model.videoWindow == .pictureInPicture ? "pip"
+            : player != nil && !working ? "exclamationmark.triangle" : "video"
+        overlayIcon.image = NSImage(systemSymbolName: iconName, accessibilityDescription: nil)
         reconnectButton.isEnabled = !model.busy
         // Grid tiles recover on their own and keep their own quality menus where this button would sit.
         reconnectButton.isHidden = grid
@@ -355,6 +372,9 @@ final class PreviewViewController: NSViewController, NSTextFieldDelegate {
                                      onFailure: { [weak self] in self?.model.playbackFailed(for: camera.id) })
         }
     }
+
+    @objc private func showFullScreen() { VideoWindowController.toggle(.fullScreen, model: model) }
+    @objc private func showPictureInPicture() { VideoWindowController.toggle(.pictureInPicture, model: model) }
 
     @objc private func changeLayout() {
         model.layout = [0: 1, 1: 2, 2: 4][layoutControl.selectedSegment] ?? 1
@@ -474,7 +494,14 @@ final class PreviewViewController: NSViewController, NSTextFieldDelegate {
         layoutControl.target = self
         layoutControl.action = #selector(changeLayout)
         layoutControl.setAccessibilityLabel("Camera layout")
-        for view in [spinner, layoutControl, optionsButton] { row.addView(view, in: .trailing) }
+        for (button, action) in [(pipButton, #selector(showPictureInPicture)), (fullScreenButton, #selector(showFullScreen))] {
+            glassStyle(button, shape: .circle)
+            button.target = self
+            button.action = action
+            NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant: 24),
+                                         button.heightAnchor.constraint(equalToConstant: 24)])
+        }
+        for view in [spinner, layoutControl, pipButton, fullScreenButton, optionsButton] { row.addView(view, in: .trailing) }
         row.spacing = 10
         row.alignment = .centerY
         // Fixed height keeps the padding: the root's tight hugging otherwise squeezes the top inset away.
@@ -837,7 +864,7 @@ final class PreviewViewController: NSViewController, NSTextFieldDelegate {
         private let name: NSTextField
         private let dot = NSView()
         private let open: () -> Void
-        let qualityPopUp = NSPopUpButton()
+        let qualityPopUp = ActivationPopUpButton()
         private let changeQuality: (String) -> Void
 
         init(name title: String, changeQuality: @escaping (String) -> Void, open: @escaping () -> Void) {

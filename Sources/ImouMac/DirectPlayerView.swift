@@ -305,7 +305,8 @@ final class DirectPlayerView: NSView {
             case "ready": pageReady = true; checkVisibility(); startIfVisible()
             case "loading": report("Connecting to camera…")
             case "playing": report("Live")
-            case "stopped": report("Stopped")
+            // A player stops itself when its window is hidden; another view may be showing the camera, so stay quiet.
+            case "stopped": break
             case "disconnected": report("Camera connection closed.", recoverable: true)
             case "stalled": report("Camera stream stopped updating.", recoverable: true)
             case "timeout": report("Camera did not send a video frame.", recoverable: true)

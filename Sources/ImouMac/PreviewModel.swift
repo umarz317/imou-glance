@@ -32,6 +32,9 @@ final class PreviewModel: ObservableObject {
     /// True between sign-in and the camera list arriving, so the UI does not flash "No cameras".
     @Published private(set) var loadingCameras = false
     @Published private(set) var visible = false
+    /// Full screen or picture in picture, while one of them shows the cameras instead of the popover.
+    enum VideoWindow { case fullScreen, pictureInPicture }
+    @Published var videoWindow: VideoWindow?
     private var visibleViews = Set<UUID>()
     private var client = ImouClient()
     private var operation: Task<Void, Never>?

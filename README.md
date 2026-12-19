@@ -79,7 +79,9 @@ changes resolution.
 
 ## Good to know
 
-- **Closing the popover stops the video.** Opening it again starts fresh streams.
+- **Closing the last preview stops the video.** In builds from source, use
+  **Picture in Picture** or **Full Screen** in the header to keep watching
+  after you close the popover. Click the same button again to return to the popover.
 - **Dropped streams reconnect automatically.** A drop, a 15-second stall or a
   player crash retries after 2, 4, 8, 16, then every 30 seconds while the camera
   is on screen. A minute of healthy video resets the wait. The app also
